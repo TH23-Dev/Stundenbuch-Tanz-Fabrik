@@ -8,15 +8,15 @@
 #  - Permissions-Policy: Kamera, Mikrofon, Standort usw. sind nicht benutzbar
 #  - HSTS: Browser sprechen diese Seite künftig nur noch verschlüsselt an
 #
-# Content-Security-Policy erst im BEOBACHTUNGSMODUS (Report-Only): sie blockiert
-# nichts, der Browser meldet Verstösse nur in der Konsole. Wenn nach ein paar
-# Tagen nichts gemeldet wird, wird "-Report-Only" entfernt und sie gilt scharf.
-# Sie erlaubt Skripte nur von der eigenen Domain, Schriften von Google Fonts und
-# Datenverbindungen nur zur eigenen Domain und zur Supabase-Datenbank.
+# Content-Security-Policy (scharf seit der Prüfung im Beobachtungsmodus, in der
+# Browser-Konsole kam bei allen Bereichen keine Meldung). Sie erlaubt Skripte nur
+# von der eigenen Domain, Schriften von Google Fonts und Datenverbindungen nur zur
+# eigenen Domain und zur Supabase-Datenbank. Wird eine neue externe Quelle gebraucht,
+# muss sie hier ergänzt werden, sonst blockiert der Browser sie.
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
   Strict-Transport-Security: max-age=31536000
-  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self' https://xeyeisaviwuhdcfwxrrc.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self' https://xeyeisaviwuhdcfwxrrc.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
