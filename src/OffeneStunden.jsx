@@ -3,7 +3,7 @@ import { supabase } from "./supabaseClient";
 import { C } from "./theme";
 import { Knopf, karteStil } from "./ui";
 import { datumLabel, meineStundenZeitraum, wochentag, istVergangen } from "./lib/datum";
-import { speichereLektionStatus } from "./lib/lektionen";
+import { speichereLektionStatus, ladeKurseOhneAnsatz } from "./lib/lektionen";
 
 // Kein `ansatz` hier: Vertretung wird immer mit dem persönlichen
 // Vertretungssatz abgerechnet (Regel 4), nie mit dem Kurs-Ansatz.
@@ -74,7 +74,8 @@ export default function OffeneStunden({ profil, session }) {
         return;
       }
 
-      const { data: kurse, error: kurseErr } = await supabase.from("kurse").select(KURS_FELDER).in("id", kursIds);
+      // Aus der Ansicht v_kurse (ohne Ansatz, hier ohnehin nicht gebraucht, Regel 4).
+      const { data: kurse, error: kurseErr } = await ladeKurseOhneAnsatz(supabase, KURS_FELDER, kursIds);
       if (!aktiv) return;
       if (kurseErr) {
         setLadeFehler(kurseErr.message);
@@ -192,13 +193,17 @@ export default function OffeneStunden({ profil, session }) {
   async function anlassUebernehmen(a) {
     setAnlassUebernommen((prev) => ({ ...prev, [a.id]: true }));
     setAnlassFehler((prev) => ({ ...prev, [a.id]: null }));
-    // count: In einem abgeschlossenen Monat ändert die Datenbank nichts und
-    // meldet auch keinen Fehler (0 Zeilen) -- sonst sähe der Eintrag erledigt aus.
-    const { error, count } = await supabase
-      .from("anlaesse")
-      .update({ lehrer_id: profil.id, status: "geplant" }, { count: "exact" })
-      .eq("id", a.id);
-    if (error || count === 0) {
+    // Über die Datenbank-Funktion anlass_uebernehmen (siehe 13_haertung_*.sql):
+    // normale Lehrpersonen dürfen einen offenen Anlass nicht direkt ändern
+    // (die Zeile ist für sie nicht lesbar, das Update fand 0 Zeilen, ohne Fehler).
+    let { data: ok, error } = await supabase.rpc("anlass_uebernehmen", { p_id: a.id });
+    if (error && /PGRST202|could not find the function/i.test(`${error.code} ${error.message}`)) {
+      // Funktion noch nicht eingespielt: bisheriger Weg (funktioniert nur fürs Backoffice)
+      const alt = await supabase.from("anlaesse").update({ lehrer_id: profil.id, status: "geplant" }, { count: "exact" }).eq("id", a.id);
+      error = alt.error;
+      ok = !alt.error && alt.count > 0;
+    }
+    if (error || ok === false) {
       setAnlassUebernommen((prev) => {
         const rest = { ...prev };
         delete rest[a.id];
@@ -206,7 +211,7 @@ export default function OffeneStunden({ profil, session }) {
       });
       setAnlassFehler((prev) => ({
         ...prev,
-        [a.id]: error ? error.message : "Der Monat dieses Anlasses ist bereits abgeschlossen. Bitte melde dich beim Backoffice.",
+        [a.id]: error ? error.message : "Dieser Anlass ist nicht mehr offen, oder sein Monat ist abgeschlossen. Bitte melde dich beim Backoffice.",
       }));
     }
   }

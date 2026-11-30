@@ -17,6 +17,18 @@ export function speichereLektionStatus(supabase, { kursId, datum, istLehrer, sta
   );
 }
 
+// Lädt Kurse anderer Personen aus der Ansicht v_kurse, die den Ansatz bewusst
+// nicht enthält (siehe 13_haertung_*.sql). `felder` darf deshalb kein "ansatz"
+// enthalten. Fehlt die Ansicht noch (SQL nicht eingespielt), wird ersatzweise
+// die Tabelle gelesen, damit die App nicht ausfällt.
+export async function ladeKurseOhneAnsatz(supabase, felder, ids) {
+  let r = await supabase.from("v_kurse").select(felder).in("id", ids);
+  if (r.error && /PGRST205|v_kurse/i.test(`${r.error.code} ${r.error.message}`)) {
+    r = await supabase.from("kurse").select(felder).in("id", ids);
+  }
+  return r;
+}
+
 // Ermittelt alle künftigen, nicht ausgefallenen Lektionen, die aktuell
 // `lehrerId` zugeteilt sind (eigene Kurse + Vertretungen), innerhalb eines
 // frei wählbaren Zeitraums — unabhängig von einem geladenen Monat. Für

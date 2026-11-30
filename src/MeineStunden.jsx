@@ -4,7 +4,7 @@ import { C, eingabeStil } from "./theme";
 import { Tag, Knopf, karteStil } from "./ui";
 import { iso, datumLabel, datumVoll, wochentag, meineStundenZeitraum, istVergangen } from "./lib/datum";
 import { std } from "./lib/lohn";
-import { speichereLektionStatus, ladeAktuelleLektionen, ladeOffeneEigeneLektionen } from "./lib/lektionen";
+import { speichereLektionStatus, ladeAktuelleLektionen, ladeOffeneEigeneLektionen, ladeKurseOhneAnsatz } from "./lib/lektionen";
 import { satzAmDatum } from "./lib/saetze";
 import { anlassVergangen, anlassUnbest } from "./lib/anlaesse";
 import { protokolliereAbwesenheit } from "./lib/abwesenheiten";
@@ -149,7 +149,7 @@ export default function MeineStunden({ profil, session }) {
       ];
       let fremdeKurse = [];
       if (fremdeIds.length) {
-        const { data, error } = await supabase.from("kurse").select(FREMDE_KURS_FELDER).in("id", fremdeIds);
+        const { data, error } = await ladeKurseOhneAnsatz(supabase, FREMDE_KURS_FELDER, fremdeIds);
         if (!aktiv) return;
         if (error) {
           setLadeFehler(error.message);
@@ -299,8 +299,16 @@ export default function MeineStunden({ profil, session }) {
   async function anlassFreigeben(a) {
     setAnlassFehler((prev) => ({ ...prev, [a.id]: null }));
     setMeineAnlaesse((prev) => prev.filter((x) => x.id !== a.id));
-    const { error, count } = await supabase.from("anlaesse").update({ lehrer_id: null, status: "offen" }, { count: "exact" }).eq("id", a.id);
-    if (error || count === 0) {
+    // Über die Funktion anlass_freigeben (siehe 13_haertung_*.sql): das direkte
+    // Update scheiterte für normale Lehrpersonen (die geänderte Zeile ohne Lehrer
+    // ist für sie nicht mehr lesbar, die Datenbank lehnte sie ab).
+    let { data: ok, error } = await supabase.rpc("anlass_freigeben", { p_id: a.id });
+    if (error && /PGRST202|could not find the function/i.test(`${error.code} ${error.message}`)) {
+      const alt = await supabase.from("anlaesse").update({ lehrer_id: null, status: "offen" }, { count: "exact" }).eq("id", a.id);
+      error = alt.error;
+      ok = !alt.error && alt.count > 0;
+    }
+    if (error || ok === false) {
       setMeineAnlaesse((prev) => [...prev, a].sort((x, y) => x.datum.localeCompare(y.datum) || x.zeit.localeCompare(y.zeit)));
       setAnlassFehler((prev) => ({ ...prev, [a.id]: error ? error.message : ANLASS_GESPERRT }));
     }

@@ -1,0 +1,22 @@
+# Schutz-Header für Cloudflare Pages (wird beim Build nach dist/ kopiert).
+#
+# Sofort wirksam und ohne Risiko für die App:
+#  - nosniff: Browser deutet Dateien nicht um
+#  - X-Frame-Options: die Seite darf nicht in fremden Seiten eingebettet werden
+#    (schützt vor "Clickjacking": unsichtbar über einem Knopf einer fremden Seite)
+#  - Referrer-Policy: gibt auf andere Seiten nur die Domain weiter, keine Pfade
+#  - Permissions-Policy: Kamera, Mikrofon, Standort usw. sind nicht benutzbar
+#  - HSTS: Browser sprechen diese Seite künftig nur noch verschlüsselt an
+#
+# Content-Security-Policy erst im BEOBACHTUNGSMODUS (Report-Only): sie blockiert
+# nichts, der Browser meldet Verstösse nur in der Konsole. Wenn nach ein paar
+# Tagen nichts gemeldet wird, wird "-Report-Only" entfernt und sie gilt scharf.
+# Sie erlaubt Skripte nur von der eigenen Domain, Schriften von Google Fonts und
+# Datenverbindungen nur zur eigenen Domain und zur Supabase-Datenbank.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self' https://xeyeisaviwuhdcfwxrrc.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
