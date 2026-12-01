@@ -256,7 +256,9 @@ export default function Backoffice({ session }) {
         // sieht Backoffice diese Person hier gar nicht und "Unbestätigt"
         // weiter oben würde sie auch nicht mitzählen.
         .filter((a) => a.stdNormal + a.stdVert !== 0 || a.zusatz !== 0 || a.unbest !== 0),
-    [lehrerListe, lektionen, alleZusatz]
+    // vorschauModus/vorschauBis müssen hier stehen, sonst bleibt die Tabelle beim
+    // Anhaken des Vorschau-Modus oder Ändern des Stichtags unverändert.
+    [lehrerListe, lektionen, alleZusatz, vorschauModus, vorschauBis, satzHistorie]
   );
 
   const totalLohn = auswertung.reduce((s, a) => s + a.total, 0);
