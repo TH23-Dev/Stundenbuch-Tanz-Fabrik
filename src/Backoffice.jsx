@@ -397,6 +397,91 @@ export default function Backoffice({ session }) {
 
     const wb = XLSX.utils.book_new();
 
+    // Blatt für die Lohnbuchhaltung: pro Person eine Zeile je Art (Haupt / Vertretung)
+    // und Satz, mit Stunden, Satz und Betrag. So ist ersichtlich, wie viele Stunden
+    // zu welchem Satz gerechnet wurden (z.B. 14 Std. à 60 und 4 Std. à 70, dazu
+    // Vertretung à 60). Der Satz stammt je Lektion aus satz(l), also inkl.
+    // Kurs-Ansatz und datumsgültigem Personensatz. Zusätze und Total stehen nur
+    // einmal pro Person (in deren erster Zeile), damit die Summe unten stimmt.
+    const satzHeader = [
+      "Name",
+      "Vorname",
+      "Art",
+      "Satz (CHF/Std.)",
+      "Stunden",
+      "Lohn (CHF)",
+      "Workshop (CHF)",
+      "Camp (CHF)",
+      "Auftritt (CHF)",
+      "Betreuung (CHF)",
+      "Spesen/Abzug (CHF)",
+      "Total Person (CHF)",
+    ];
+    const satzDaten = [];
+    auswertung.forEach((a) => {
+      const eig = lektionen.filter((l) => l.istLehrer === a.p.id && relevant(l));
+      const gruppen = {};
+      eig.forEach((l) => {
+        const vert = !!istVertretung(l);
+        const s = satz(l);
+        const key = `${vert ? 1 : 0}|${s}`;
+        if (!gruppen[key]) gruppen[key] = { vert, satz: s, std: 0, lohn: 0 };
+        gruppen[key].std += stdFn(l);
+        gruppen[key].lohn += lohn(l);
+      });
+      const zeilen = Object.values(gruppen).sort((x, y) => x.vert - y.vert || x.satz - y.satz);
+      const extras = {
+        "Workshop (CHF)": Number(summeTyp(a.p.id, "Workshop").toFixed(2)),
+        "Camp (CHF)": Number(summeTyp(a.p.id, "Camp").toFixed(2)),
+        "Auftritt (CHF)": Number(summeTyp(a.p.id, "Auftritt").toFixed(2)),
+        "Betreuung (CHF)": Number(summeTyp(a.p.id, "Betreuung").toFixed(2)),
+        "Spesen/Abzug (CHF)": Number(summeManuell(a.p.id).toFixed(2)),
+      };
+      const leer = (v) => (v === 0 ? "" : v);
+      if (zeilen.length === 0) zeilen.push({ vert: false, satz: "", std: "", lohn: "", ohne: true });
+      zeilen.forEach((z, i) => {
+        satzDaten.push({
+          Name: a.p.nachname,
+          Vorname: a.p.vorname,
+          Art: z.ohne ? "" : z.vert ? "Vertretung (STV)" : "Haupt",
+          "Satz (CHF/Std.)": z.satz,
+          Stunden: z.ohne ? "" : z.std,
+          "Lohn (CHF)": z.ohne ? "" : Number(z.lohn.toFixed(2)),
+          "Workshop (CHF)": i === 0 ? leer(extras["Workshop (CHF)"]) : "",
+          "Camp (CHF)": i === 0 ? leer(extras["Camp (CHF)"]) : "",
+          "Auftritt (CHF)": i === 0 ? leer(extras["Auftritt (CHF)"]) : "",
+          "Betreuung (CHF)": i === 0 ? leer(extras["Betreuung (CHF)"]) : "",
+          "Spesen/Abzug (CHF)": i === 0 ? leer(extras["Spesen/Abzug (CHF)"]) : "",
+          "Total Person (CHF)": i === 0 ? Number(a.total.toFixed(2)) : "",
+        });
+      });
+    });
+    const wsSatz = XLSX.utils.json_to_sheet(satzDaten, { header: satzHeader });
+    waehrungsformatSetzen(
+      wsSatz,
+      satzHeader,
+      ["Satz (CHF/Std.)", "Lohn (CHF)", "Workshop (CHF)", "Camp (CHF)", "Auftritt (CHF)", "Betreuung (CHF)", "Spesen/Abzug (CHF)", "Total Person (CHF)"],
+      satzDaten.length
+    );
+    {
+      // Totalzeile mit echter Summenformel, damit die Lohnbuchhaltung nachrechnen kann.
+      const totalSpalte = satzHeader.indexOf("Total Person (CHF)");
+      const buchstabe = XLSX.utils.encode_col(totalSpalte);
+      const zeile = satzDaten.length + 2; // Zeile direkt unter den Daten (1 Kopfzeile + Daten + 1)
+      XLSX.utils.sheet_add_aoa(wsSatz, [["Total"]], { origin: { r: zeile - 1, c: totalSpalte - 1 } });
+      wsSatz[`${buchstabe}${zeile}`] = {
+        t: "n",
+        f: `SUM(${buchstabe}2:${buchstabe}${satzDaten.length + 1})`,
+        v: Number(satzDaten.reduce((s, r) => s + (Number(r["Total Person (CHF)"]) || 0), 0).toFixed(2)),
+        z: CHF_FORMAT,
+      };
+    }
+    wsSatz["!cols"] = [
+      { wch: 18 }, { wch: 14 }, { wch: 17 }, { wch: 15 }, { wch: 9 }, { wch: 13 },
+      { wch: 14 }, { wch: 11 }, { wch: 13 }, { wch: 15 }, { wch: 18 }, { wch: 18 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsSatz, "Lohn je Satz");
+
     const zusammenfassungHeader = [
       "Name",
       "Vorname",
