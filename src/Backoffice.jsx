@@ -30,9 +30,15 @@ export default function Backoffice({ session }) {
   const [neueZusatz, setNeueZusatz] = useState({ lehrerId: "", typ: "Spesen", betrag: "", text: "" });
   const [zeigeUnbestaetigt, setZeigeUnbestaetigt] = useState(false);
   const [vorschauModus, setVorschauModus] = useState(false);
+  const [vorschauBis, setVorschauBis] = useState(""); // leer = bis Monatsende
 
   const { jahr, monatIndex, tageImMonat, von, bis } = useMemo(() => monatsGrenzenFuer(monat), [monat]);
   const monatGesperrt = !!abschluss;
+
+  // Ein Stichtag gilt nur für den Monat, in dem er gewählt wurde.
+  useEffect(() => {
+    setVorschauBis("");
+  }, [monat]);
 
   useEffect(() => {
     let aktiv = true;
@@ -160,7 +166,12 @@ export default function Backoffice({ session }) {
   // gerechnet, als fänden sie statt -- für einen Export vor Monatsende.
   // Bereits vergangene, vergessene Bestätigungen ("unbest") zählen dabei
   // bewusst weiterhin NICHT mit, die müssen aktiv nachverfolgt werden.
-  const relevant = (l) => (l.status === "gehalten" || (vorschauModus && l.status === "geplant" && !vergangen(l))) && !!l.istLehrer;
+  // Optional mit Stichtag ("bis und mit"): geplante Lektionen NACH diesem Datum
+  // zählen nicht, z.B. Export am 16.12. mit Weihnachtsferien ab 20.12. Bereits
+  // bestätigte Lektionen (gehalten) zählen immer, unabhängig vom Stichtag.
+  const vorschauZaehlt = (l) =>
+    vorschauModus && l.status === "geplant" && !vergangen(l) && (!vorschauBis || l.datum <= vorschauBis);
+  const relevant = (l) => (l.status === "gehalten" || vorschauZaehlt(l)) && !!l.istLehrer;
   const stdFn = (l) => std(K(l.kursId).dauer_min);
   const satz = (l) => {
     if (!l.istLehrer) return 0;
@@ -491,7 +502,21 @@ export default function Backoffice({ session }) {
       XLSX.utils.book_append_sheet(wb, wsUnbest, "NICHT enthalten (Anlässe)");
     }
 
-    XLSX.writeFile(wb, `Lehrerabrechnung_${monat}${vorschauModus ? "_VORSCHAU" : ""}.xlsx`);
+    // Ein Vorschau-Export muss als solcher erkennbar bleiben (auch für die
+    // Lohnbuchhaltung): eigenes Blatt mit Stichtag, und der Stichtag im Dateinamen.
+    if (vorschauModus) {
+      const bisText = vorschauBis ? datumVoll(vorschauBis) : `${datumVoll(bis)} (Monatsende)`;
+      const hinweise = [
+        "VORSCHAU-EXPORT, nicht der definitive Monatsabschluss",
+        `Geplante, noch nicht stattgefundene Lektionen bis und mit ${bisText} sind eingerechnet, als wären sie gehalten worden.`,
+        "Bereits vergangene, nicht bestätigte Lektionen sind NICHT enthalten (siehe Spalte Unbestätigt).",
+        "Die Beträge ändern sich, wenn Lektionen nicht stattfinden.",
+        `Erstellt am ${datumVoll(iso(new Date()))}`,
+      ].map((t) => ({ Hinweis: t }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hinweise, { header: ["Hinweis"] }), "VORSCHAU-Hinweis");
+    }
+    const dateiSuffix = vorschauModus ? `_VORSCHAU${vorschauBis ? `_bis_${vorschauBis}` : ""}` : "";
+    XLSX.writeFile(wb, `Lehrerabrechnung_${monat}${dateiSuffix}.xlsx`);
   }
 
   if (laden) return <p style={{ color: C.inkSoft }}>Lade Abrechnung …</p>;
@@ -528,6 +553,31 @@ export default function Backoffice({ session }) {
         Datenbank, nur diese Ansicht/den Export). Bereits vergangene, unbestätigte Lektionen bleiben davon
         unberührt.
       </label>
+      {vorschauModus && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: -6, marginBottom: 14, fontSize: 13 }}>
+          <span style={{ color: C.rose }}>Nur Lektionen bis und mit</span>
+          <input
+            type="date"
+            value={vorschauBis}
+            min={von}
+            max={bis}
+            onChange={(e) => setVorschauBis(e.target.value)}
+            style={{ ...eingabeStil, width: "auto" }}
+          />
+          {vorschauBis ? (
+            <>
+              <Knopf klein onClick={() => setVorschauBis("")}>
+                Stichtag entfernen
+              </Knopf>
+              <span style={{ color: C.inkSoft }}>Geplante Lektionen nach dem {datumVoll(vorschauBis)} zählen nicht mit.</span>
+            </>
+          ) : (
+            <span style={{ color: C.rose }}>
+              Kein Datum gewählt: es zählen alle geplanten Lektionen bis Monatsende ({datumVoll(bis)}).
+            </span>
+          )}
+        </div>
+      )}
 
       {aktionFehler && (
         <p style={{ color: C.rose, fontSize: 13, marginTop: -6, marginBottom: 14 }}>{aktionFehler}</p>
